@@ -1,0 +1,50 @@
+// Types partagés entre le serveur et l'interface.
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  /** ISO 8601 : "2026-10-12" (journée entière) ou "2026-10-12T08:00:00" (heure locale) */
+  start: string;
+  /** ISO 8601, exclusif pour les journées entières (comme FullCalendar) */
+  end: string;
+  allDay: boolean;
+  location?: string;
+  description?: string;
+}
+
+export interface Place {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export type TravelMode = "driving" | "walking" | "cycling";
+
+export interface Route {
+  from: Place;
+  to: Place;
+  mode: TravelMode;
+  distanceMeters: number;
+  durationSeconds: number;
+  /** Tracé [lat, lon][] */
+  geometry: [number, number][];
+}
+
+/** Actions que l'agent demande à l'interface d'afficher. */
+export type UiAction =
+  | { type: "calendar.refresh"; focusDate?: string }
+  /** Affiche l'agenda sans modification (consultation du planning). */
+  | { type: "calendar.show"; focusDate?: string }
+  | { type: "map.route"; route: Route }
+  | { type: "map.marker"; place: Place }
+  | { type: "map.clear" };
+
+export interface ChatRequest {
+  sessionId: string;
+  message: string;
+}
+
+export interface ChatResponse {
+  reply: string;
+  actions: UiAction[];
+}

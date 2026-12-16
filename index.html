@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Routine IA — Agenda & Carte</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Routine IA</h1>
+      <span class="subtitle">Agenda et carte pilotés par un agent</span>
+    </header>
+    <main class="layout">
+      <section class="panel side" id="agenda-panel" aria-labelledby="agenda-title" hidden>
+        <div class="panel-head">
+          <h2 id="agenda-title">Agenda</h2>
+          <button type="button" class="close" data-close="agenda" aria-label="Fermer l'agenda" title="Fermer">×</button>
+        </div>
+        <div id="calendar"></div>
+      </section>
+
+      <section class="panel chat" aria-labelledby="chat-title">
+        <div class="chat-head">
+          <h2 id="chat-title">Assistant</h2>
+          <select id="model" title="Modèle" aria-label="Modèle"></select>
+          <label class="toggle" title="Lire les réponses à voix haute">
+            <input type="checkbox" id="speak-toggle" /> Lecture vocale
+          </label>
+          <button type="button" id="reset" class="ghost">Nouvelle discussion</button>
+        </div>
+        <ol id="messages" class="messages" aria-live="polite"></ol>
+        <div id="suggestions" class="suggestions"></div>
+        <form id="composer" class="composer">
+          <button type="button" id="mic" class="mic" aria-label="Parler à l'agent" title="Maintenir pour parler">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>
+          </button>
+          <input id="input" type="text" placeholder="Écris ou parle à l'agent…" autocomplete="off" />
+          <button type="submit" id="send">Envoyer</button>
+        </form>
+      </section>
+
+      <section class="panel side" id="map-panel" aria-labelledby="map-title" hidden>
+        <div class="panel-head">
+          <h2 id="map-title">Carte</h2>
+          <button type="button" class="close" data-close="map" aria-label="Fermer la carte" title="Fermer">×</button>
+        </div>
+        <div id="map"></div>
+        <div id="route-info" class="route-info" hidden></div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
