@@ -13,6 +13,9 @@ const sendBtn = $<HTMLButtonElement>("send");
 const micBtn = $<HTMLButtonElement>("mic");
 const speakToggle = $<HTMLInputElement>("speak-toggle");
 const suggestionsEl = $<HTMLDivElement>("suggestions");
+const welcomeEl = $<HTMLDivElement>("welcome");
+const conversationEl = $<HTMLDivElement>("conversation");
+const PLACEHOLDER = input.placeholder;
 const modelSel = $<HTMLSelectElement>("model");
 
 initAgenda($("calendar"));
@@ -54,8 +57,9 @@ function addMessage(role: "user" | "agent" | "error", text: string): HTMLLIEleme
   const li = document.createElement("li");
   li.className = `msg ${role}`;
   li.textContent = text;
+  welcomeEl.hidden = true;
   messagesEl.append(li);
-  messagesEl.scrollTop = messagesEl.scrollHeight;
+  conversationEl.scrollTo({ top: conversationEl.scrollHeight, behavior: "smooth" });
   return li;
 }
 
@@ -113,12 +117,13 @@ async function send(text: string): Promise<void> {
   const message = text.trim();
   if (!message || busy) return;
   stopSpeaking();
-  suggestionsEl.hidden = true;
   addMessage("user", message);
   input.value = "";
   setBusy(true);
-  const pending = addMessage("agent", "Je réfléchis…");
+  const pending = addMessage("agent", "");
   pending.classList.add("pending");
+  pending.setAttribute("aria-label", "L'assistant réfléchit");
+  pending.append(...Array.from({ length: 3 }, () => document.createElement("span")));
 
   try {
     const res = await fetch("/api/chat", {
@@ -163,7 +168,7 @@ $("reset").addEventListener("click", async () => {
   });
   sessionId = crypto.randomUUID();
   messagesEl.innerHTML = "";
-  suggestionsEl.hidden = false;
+  welcomeEl.hidden = false;
   closePanel("agenda");
   closePanel("map");
   clearMap();
@@ -192,14 +197,9 @@ micBtn.addEventListener("click", () => {
     onFinal: (text) => {
       listener = null;
       micBtn.classList.remove("listening");
-      input.placeholder = "Écris ou parle à l'agent…";
+      input.placeholder = PLACEHOLDER;
       if (text) void send(text);
     },
     onError: (message) => addMessage("error", message),
   });
 });
-
-addMessage(
-  "agent",
-  "Bonjour ! Demande-moi d'ajouter, déplacer ou supprimer un événement, ou de tracer un itinéraire sur la carte. Tu peux écrire ou cliquer sur le micro.",
-);

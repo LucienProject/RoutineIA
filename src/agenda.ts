@@ -14,7 +14,13 @@ export function initAgenda(el: HTMLElement): void {
     locale: frLocale,
     initialView: "dayGridMonth",
     height: "100%",
-    headerToolbar: { left: "prev,next today", center: "title", right: "dayGridMonth,timeGridWeek,listMonth" },
+    // Titre seul sur la première ligne, navigation et vues en dessous (voir style.css).
+    headerToolbar: { left: "title", center: "prev,today,next", right: "dayGridMonth,timeGridWeek,listMonth" },
+    buttonText: { today: "Aujourd'hui", month: "Mois", week: "Semaine", list: "Liste" },
+    // En vue mois : pastilles pleines avec le titre plutôt que des points tronqués.
+    eventDisplay: "block",
+    views: { dayGridMonth: { displayEventTime: false } },
+    dayMaxEvents: 2,
     events: async (info: { startStr: string; endStr: string }) => {
       const params = new URLSearchParams({ from: info.startStr.slice(0, 10), to: info.endStr.slice(0, 10) });
       const res = await fetch(`/api/events?${params}`);

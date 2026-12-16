@@ -5,7 +5,12 @@ import type { Place, Route } from "../shared/types";
 
 let map: L.Map;
 let layer: L.LayerGroup;
+/** Cadre de ce qui est affiché, pour recadrer quand le panneau change de taille. */
+let focus: L.LatLngBounds | null = null;
 let info: HTMLElement;
+
+// Marge basse plus grande : la fiche de l'itinéraire recouvre le bas de la carte.
+const FIT: L.FitBoundsOptions = { paddingTopLeft: [40, 40], paddingBottomRight: [40, 120] };
 
 const MODE_LABEL = { driving: "En voiture", walking: "À pied", cycling: "À vélo" } as const;
 
@@ -26,7 +31,10 @@ export function initMap(el: HTMLElement, infoEl: HTMLElement): void {
   }).addTo(map);
   layer = L.layerGroup().addTo(map);
   // La largeur du panneau change quand l'agenda s'ouvre ou se ferme à côté.
-  new ResizeObserver(() => map.invalidateSize()).observe(el);
+  new ResizeObserver(() => {
+    map.invalidateSize();
+    if (focus) map.fitBounds(focus, FIT);
+  }).observe(el);
 }
 
 function shortName(place: Place): string {
@@ -40,23 +48,26 @@ export function resizeMap(): void {
 
 export function clearMap(): void {
   layer.clearLayers();
+  focus = null;
   info.hidden = true;
 }
 
 export function showMarker(place: Place): void {
-  L.marker([place.lat, place.lon], { icon: pin("#2563eb") })
+  L.marker([place.lat, place.lon], { icon: pin("#1f3a5f") })
     .bindPopup(place.name)
     .addTo(layer)
     .openPopup();
-  map.setView([place.lat, place.lon], 15);
+  focus = L.latLng(place.lat, place.lon).toBounds(800);
+  map.fitBounds(focus);
 }
 
 export function showRoute(route: Route): void {
   clearMap();
-  const line = L.polyline(route.geometry, { color: "#2563eb", weight: 5, opacity: 0.85 }).addTo(layer);
-  L.marker([route.from.lat, route.from.lon], { icon: pin("#16a34a") }).bindPopup(`Départ : ${route.from.name}`).addTo(layer);
-  L.marker([route.to.lat, route.to.lon], { icon: pin("#dc2626") }).bindPopup(`Arrivée : ${route.to.name}`).addTo(layer);
-  map.fitBounds(line.getBounds(), { padding: [30, 30] });
+  const line = L.polyline(route.geometry, { color: "#1f3a5f", weight: 4, opacity: 0.9, lineCap: "round", lineJoin: "round" }).addTo(layer);
+  L.marker([route.from.lat, route.from.lon], { icon: pin("#3d6b55") }).bindPopup(`Départ : ${route.from.name}`).addTo(layer);
+  L.marker([route.to.lat, route.to.lon], { icon: pin("#9f2d2d") }).bindPopup(`Arrivée : ${route.to.name}`).addTo(layer);
+  focus = line.getBounds();
+  map.fitBounds(focus, FIT);
 
   const km = (route.distanceMeters / 1000).toFixed(1).replace(".", ",");
   const minutes = Math.round(route.durationSeconds / 60);
