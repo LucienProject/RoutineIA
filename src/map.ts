@@ -15,6 +15,8 @@ let userLayer: L.LayerGroup;
 const FIT: L.FitBoundsOptions = { paddingTopLeft: [40, 40], paddingBottomRight: [40, 120] };
 
 const MODE_LABEL = { driving: "En voiture", walking: "À pied", cycling: "À vélo" } as const;
+const AVOID_LABEL = { motorway: "sans autoroute", toll: "sans péage", ferry: "sans ferry", unpaved: "sans chemin non goudronné", busy_roads: "par voies calmes" } as const;
+const DEPARTEMENTALE_COLOR = "#d9822b";
 
 const pin = (color: string) =>
   L.divIcon({
@@ -81,6 +83,10 @@ export function showRoute(route: Route): void {
   const line = L.polyline(route.geometry, { color: "#1f3a5f", weight: 4, opacity: 0.9, lineCap: "round", lineJoin: "round" }).addTo(layer);
   L.marker([route.from.lat, route.from.lon], { icon: pin("#3d6b55") }).bindPopup(`Départ : ${route.from.name}`).addTo(layer);
   L.marker([route.to.lat, route.to.lon], { icon: pin("#9f2d2d") }).bindPopup(`Arrivée : ${route.to.name}`).addTo(layer);
+  for (const segment of route.departementales ?? [])
+    L.polyline(segment, { color: DEPARTEMENTALE_COLOR, weight: 6, opacity: 0.95, lineCap: "round", lineJoin: "round" })
+      .bindTooltip("Départementale", { sticky: true })
+      .addTo(layer);
   focus = line.getBounds();
   map.fitBounds(focus, FIT);
 
@@ -91,7 +97,14 @@ export function showRoute(route: Route): void {
   const title = document.createElement("strong");
   title.textContent = `${shortName(route.from)} → ${shortName(route.to)}`;
   const meta = document.createElement("span");
-  meta.textContent = `${MODE_LABEL[route.mode]} · ${km} km · ${duration}`;
+  meta.textContent = [MODE_LABEL[route.mode], ...route.avoid.map((a) => AVOID_LABEL[a]), `${km} km`, duration].join(" · ");
   info.append(title, meta);
+  if (route.departementales?.length) {
+    const legend = document.createElement("span");
+    legend.className = "route-legend";
+    legend.style.setProperty("--swatch", DEPARTEMENTALE_COLOR);
+    legend.textContent = "Portions sur des départementales";
+    info.append(legend);
+  }
   info.hidden = false;
 }

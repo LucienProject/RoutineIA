@@ -1,6 +1,6 @@
 // Les actions que l'agent peut effectuer sur l'agenda et la carte.
 // Chaque outil = une définition (envoyée à Claude) + une fonction qui l'exécute.
-import type { CalendarEvent, TravelMode, UiAction, UserLocation } from "../shared/types.js";
+import type { CalendarEvent, RoadAvoidance, TravelMode, UiAction, UserLocation } from "../shared/types.js";
 import * as store from "./store.js";
 import { computeRoute, geocode, isSelfReference, searchPlaces } from "./geo.js";
 
@@ -52,7 +52,15 @@ function normalize(start: string, end: string | null, allDay: boolean) {
 
 const optionalString = { type: "string" } as const;
 
+function formatDuration(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}` : `${minutes} min`;
+}
+
 const MODES: TravelMode[] = ["driving", "walking", "cycling"];
+const AVOIDANCES: RoadAvoidance[] = ["motorway", "toll", "ferry", "unpaved", "busy_roads"];
+/** Demandes reconnues mais impossibles : le moteur d'itinéraires ne sait pas exclure ces routes. */
+const UNSUPPORTED_AVOIDANCES: Record<string, string> = { departementale: "les départementales", nationale: "les nationales" };
 
 export const TOOLS: ToolSpec[] = [
   // ------------------------------- AGENDA -------------------------------
@@ -195,7 +203,7 @@ export const TOOLS: ToolSpec[] = [
     definition: {
       name: "create_route",
       description:
-        "Calcule un itinéraire entre deux lieux et le trace sur la carte. Appelle-le directement avec les noms des lieux, il les géolocalise lui-même. Donne des noms précis avec la ville, ex. « Gare de Lyon, Paris », « Opéra Garnier, Paris ». Pour la position actuelle de l'utilisateur, passe exactement « ma position ».",
+        "Calcule un itinéraire entre deux lieux et le trace sur la carte. Appelle-le directement avec les noms des lieux, il les géolocalise lui-même. Donne des noms précis avec la ville, ex. « Gare de Lyon, Paris », « Opéra Garnier, Paris ». Pour la position actuelle de l'utilisateur, passe exactement « ma position ». Peut éviter autoroutes, péages, ferries et routes non goudronnées.",
       parameters: {
         type: "object",
         properties: {
@@ -206,23 +214,44 @@ export const TOOLS: ToolSpec[] = [
             enum: MODES,
             description: "driving (voiture) par défaut. walking uniquement si l'utilisateur dit « à pied » ou « en marchant », cycling uniquement s'il dit « à vélo ».",
           },
+          avoid: {
+            type: "array",
+            items: { type: "string", enum: [...AVOIDANCES, ...Object.keys(UNSUPPORTED_AVOIDANCES)] },
+            description:
+              "Types de voies à éviter, uniquement si l'utilisateur le demande : motorway (« sans autoroute »), toll (« sans péage »), ferry (« sans bateau / ferry »), unpaved (« pas de chemins / routes non goudronnées »), busy_roads (vélo : « voies calmes », « évite la circulation », « par les pistes cyclables »), departementale (« sans départementales »), nationale (« sans nationales »). Éviter les autoroutes évite aussi la plupart des péages.",
+          },
         },
         required: ["from", "to"],
       },
     },
     run: async (input, ctx) => {
+      const mode = MODES.includes(input.mode as TravelMode) ? (input.mode as TravelMode) : "driving";
+      const requested = Array.isArray(input.avoid) ? (input.avoid as unknown[]).filter((a) => typeof a === "string") : [];
+      const unsupported = requested.filter((a) => a in UNSUPPORTED_AVOIDANCES);
+      // À vélo, « hors départementales » veut dire « loin des voitures » : on passe par les voies calmes.
+      const quietInstead = mode === "cycling" && unsupported.length > 0;
+      if (unsupported.length && !quietInstead)
+        throw new Error(
+          `Impossible d'éviter ${unsupported.map((a) => UNSUPPORTED_AVOIDANCES[a]).join(" et ")} : le calcul d'itinéraire ne le permet pas. Dis-le à l'utilisateur et propose d'éviter les autoroutes ou les péages à la place ; ne trace rien d'autre sans son accord.`,
+        );
       const [from, to] = await Promise.all([
         geocode(input.from as string, ctx.location),
         geocode(input.to as string, ctx.location),
       ]);
-      const route = await computeRoute(from, to, MODES.includes(input.mode as TravelMode) ? (input.mode as TravelMode) : "driving");
+      const avoid = AVOIDANCES.filter((a) => requested.includes(a) || (a === "busy_roads" && quietInstead));
+      const route = await computeRoute(from, to, mode, avoid);
       ctx.actions.push({ type: "map.route", route });
       return {
         from: from.name,
         to: to.name,
         mode: route.mode,
+        avoided: route.avoid,
+        ...(quietInstead && {
+          note: `Impossible d'exclure totalement ${unsupported.map((a) => UNSUPPORTED_AVOIDANCES[a]).join(" et ")} : l'itinéraire passe au maximum par les voies calmes (pistes cyclables, voies vertes, petites routes), et les portions restantes sur des départementales sont en orange sur la carte. Ta réponse DOIT dire ces trois choses : voies calmes, départementales pas totalement évitables, portions en orange.`,
+        }),
         distance_km: Math.round(route.distanceMeters / 100) / 10,
         duration_min: Math.round(route.durationSeconds / 60),
+        duration_text: formatDuration(route.durationSeconds),
       };
     },
   },

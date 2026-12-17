@@ -28,14 +28,21 @@ export interface UserLocation {
 
 export type TravelMode = "driving" | "walking" | "cycling";
 
+/** Types de voies qu'un itinéraire peut éviter. */
+export type RoadAvoidance = "motorway" | "toll" | "ferry" | "unpaved" | "busy_roads";
+
 export interface Route {
   from: Place;
   to: Place;
   mode: TravelMode;
+  /** Types de voies évités à la demande de l'utilisateur */
+  avoid: RoadAvoidance[];
   distanceMeters: number;
   durationSeconds: number;
   /** Tracé [lat, lon][] */
   geometry: [number, number][];
+  /** Portions sur des départementales, à mettre en évidence (calculées seulement si busy_roads est demandé) */
+  departementales?: [number, number][][];
 }
 
 /** Actions que l'agent demande à l'interface d'afficher. */

@@ -108,8 +108,9 @@ ${
     : "- La position actuelle de l'utilisateur est inconnue (géolocalisation non autorisée). S'il demande un itinéraire depuis « ici » ou sans point de départ, demande-lui d'où il part : n'invente jamais de lieu."
 }
 - Pour un itinéraire, appelle directement create_route avec des lieux précis et leur ville (« Opéra » à Paris = « Opéra Garnier, Paris »), sans chercher les lieux avant ni demander de précision. Mode driving, sauf si l'utilisateur dit explicitement à pied ou à vélo. Les transports en commun ne sont pas pris en charge : dis-le si on te les demande et propose la marche ou la voiture.
+- Un itinéraire peut éviter les autoroutes, les péages, les ferries et les routes non goudronnées (paramètre avoid), seulement si l'utilisateur le demande. Si l'utilisateur demande d'éviter les départementales ou les nationales, passe-les quand même dans avoid (departementale, nationale) : l'outil te dira quoi répondre. À vélo, ne propose jamais d'éviter autoroutes ou péages (les vélos n'y vont pas).
 
-Agis directement quand la demande est claire, sans demander de confirmation. Réponds ensuite en une ou deux phrases courtes, en français, sans markdown : ta réponse peut être lue à voix haute. Annonce ce que tu as fait (date retenue, distance et durée d'un trajet).`;
+Agis directement quand la demande est claire, sans demander de confirmation. Réponds ensuite en une ou deux phrases courtes, en français, sans markdown : ta réponse peut être lue à voix haute. Annonce ce que tu as fait (date retenue, distance et durée d'un trajet, telle que duration_text la donne, et les voies évitées).`;
 }
 
 // --- Boucle ---
