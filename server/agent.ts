@@ -1,7 +1,7 @@
 // La boucle de l'agent : le modèle choisit les outils, le serveur les exécute, jusqu'à la réponse finale.
 // Le modèle est servi par Ollama derrière une API compatible OpenAI (/v1/chat/completions), comme dans Jin.
 import { randomUUID } from "node:crypto";
-import type { ChatResponse, UiAction, UserLocation } from "../shared/types.js";
+import type { ChatResponse, NearbyPlace, UiAction, UserLocation } from "../shared/types.js";
 import { TOOL_DEFINITIONS, runTool } from "./tools.js";
 
 const API_BASE = process.env.LLM_API_BASE ?? "https://api.jin-robot.casa";
@@ -107,6 +107,7 @@ ${
     ? `- Position actuelle de l'utilisateur (géolocalisation du navigateur) : ${location.lat.toFixed(5)}, ${location.lon.toFixed(5)}. Quand il parle de « ici », « ma position », « où je suis », ou ne donne pas de point de départ pour un itinéraire, passe exactement « ma position » à l'outil.`
     : "- La position actuelle de l'utilisateur est inconnue (géolocalisation non autorisée). S'il demande un itinéraire depuis « ici » ou sans point de départ, demande-lui d'où il part : n'invente jamais de lieu."
 }
+- Pour trouver des commerces ou lieux publics autour (boulangerie, pharmacie, hôpital, restaurant…), utilise search_nearby, avec open_now = true si l'utilisateur veut que ce soit ouvert. Annonce le ou les plus proches (nom, distance, ouvert ou non) sans réciter toute la liste. Pour y aller ensuite (« emmène-moi à la plus proche », « la deuxième »), passe l'id du résultat (« lieu:1 ») à create_route, sans le chercher à nouveau.
 - Pour un itinéraire, appelle directement create_route avec des lieux précis et leur ville (« Opéra » à Paris = « Opéra Garnier, Paris »), sans chercher les lieux avant ni demander de précision. Mode driving, sauf si l'utilisateur dit explicitement à pied ou à vélo. Les transports en commun ne sont pas pris en charge : dis-le si on te les demande et propose la marche ou la voiture.
 - Un itinéraire peut éviter les autoroutes, les péages, les ferries et les routes non goudronnées (paramètre avoid), seulement si l'utilisateur le demande. Si l'utilisateur demande d'éviter les départementales ou les nationales, passe-les quand même dans avoid (departementale, nationale) : l'outil te dira quoi répondre. À vélo, ne propose jamais d'éviter autoroutes ou péages (les vélos n'y vont pas).
 
@@ -117,6 +118,8 @@ Agis directement quand la demande est claire, sans demander de confirmation. Ré
 
 /** Historique par session de discussion (en mémoire : perdu au redémarrage du serveur). */
 const sessions = new Map<string, Message[]>();
+/** Derniers résultats de search_nearby par session, pour « emmène-moi à la plus proche ». */
+const nearbyResults = new Map<string, Map<string, NearbyPlace>>();
 
 export async function chat(
   sessionId: string,
@@ -128,6 +131,8 @@ export async function chat(
   const history = sessions.get(sessionId) ?? [];
   const turn: Message[] = [...history, { role: "user", content: message }];
   const actions: UiAction[] = [];
+  const nearby = nearbyResults.get(sessionId) ?? new Map<string, NearbyPlace>();
+  nearbyResults.set(sessionId, nearby);
 
   for (let step = 0; step < MAX_STEPS; step++) {
     // Les consignes (avec la date du jour) sont recalculées à chaque appel, hors historique.
@@ -146,7 +151,7 @@ export async function chat(
       const result =
         args === null
           ? { content: "Arguments JSON invalides, réessaie.", isError: true }
-          : await runTool(call.function.name, args, { actions, location });
+          : await runTool(call.function.name, args, { actions, location, timeZone, nearby });
       console.log(`[outil] ${call.function.name}(${JSON.stringify(args)}) → ${result.isError ? "ERREUR " : ""}${result.content.slice(0, 200)}`);
       turn.push({
         role: "tool",
@@ -162,6 +167,7 @@ export async function chat(
 
 export function resetSession(sessionId: string): void {
   sessions.delete(sessionId);
+  nearbyResults.delete(sessionId);
 }
 
 /** Modèles disponibles (hors modèles d'embedding), pour le sélecteur de l'interface. */

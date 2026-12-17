@@ -365,6 +365,24 @@ button:disabled { cursor: not-allowed; opacity: 0.4; }
   border: 3px solid #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
 }
 
+.pin-number span {
+  display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--accent); color: #fff; font: 600 0.75rem/1 var(--sans);
+  border: 2px solid #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+}
+.pin-number.open span { background: #3d6b55; }
+.pin-number.closed span { background: #8d8c89; }
+.pin-number.unknown span { background: var(--accent); }
+
+.place-popup { display: flex; flex-direction: column; gap: 3px; min-width: 180px; }
+.place-popup .place-name { font-weight: 600; color: var(--ink); }
+.place-popup .place-state { font-size: 0.78rem; font-weight: 500; }
+.place-popup .place-state.open { color: #3d6b55; }
+.place-popup .place-state.closed { color: var(--danger); }
+.place-popup .place-state.unknown { color: var(--ink-3); }
+.place-popup .place-meta { color: var(--ink-2); font-size: 0.78rem; }
+.place-popup a { color: var(--accent); }
+
 .route-info {
   position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 1000;
   display: flex; flex-direction: column; gap: 4px;

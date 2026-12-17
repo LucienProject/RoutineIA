@@ -18,6 +18,20 @@ export interface Place {
   lon: number;
 }
 
+/** Lieu public ou commerce trouvé autour d'un point. */
+export interface NearbyPlace extends Place {
+  /** Identifiant OpenStreetMap, ex. « node/123 » */
+  id: string;
+  distanceMeters: number;
+  address?: string;
+  /** Horaires au format OpenStreetMap, ex. « Mo-Sa 07:00-20:00 » */
+  openingHours?: string;
+  /** Ouvert maintenant ? null si inconnu */
+  openNow: boolean | null;
+  phone?: string;
+  website?: string;
+}
+
 /** Position de l'utilisateur fournie par le navigateur (API Geolocation). */
 export interface UserLocation {
   lat: number;
@@ -52,6 +66,8 @@ export type UiAction =
   | { type: "calendar.show"; focusDate?: string }
   | { type: "map.route"; route: Route }
   | { type: "map.marker"; place: Place }
+  /** Résultats d'une recherche autour d'un point, numérotés comme pour l'agent (1 = le plus proche). */
+  | { type: "map.places"; center: Place; label: string; openNow: boolean; places: NearbyPlace[] }
   | { type: "map.clear" };
 
 export interface ChatRequest {

@@ -50,6 +50,7 @@ Le modèle doit savoir **appeler des outils** (*function calling*). Tests effect
 | Carte | `search_place` | « Montre-moi la tour Eiffel » |
 | Carte | `create_route` | « Je veux aller à l'Opéra depuis la gare de Lyon, crée un itinéraire » |
 | Carte | `create_route` (avec `avoid`) | « Va à Lyon sans péage ni autoroute » : évite autoroutes, péages, ferries, routes non goudronnées (pas les départementales ; à vélo, « hors départementales » passe par les voies calmes et colore en orange les départementales restantes) |
+| Carte | `search_nearby` | « Trouve une boulangerie ouverte près de moi », « Pharmacies autour de la Bastille », puis « Emmène-moi à la plus proche » |
 | Carte | `clear_map` | « Efface la carte » |
 
 Pour ajouter une action : une entrée dans `TOOLS` ([server/tools.ts](server/tools.ts)) et, si elle doit modifier l'écran, un nouveau type dans `UiAction` ([shared/types.ts](shared/types.ts)) géré dans `applyActions` ([src/main.ts](src/main.ts)).
@@ -63,6 +64,7 @@ server/
   tools.ts    définitions et exécution des outils
   store.ts    événements stockés dans data/events.json
   geo.ts      géocodage Nominatim + itinéraires Valhalla
+  poi.ts      lieux publics et commerces autour d'un point (Overpass, secours Photon) + « ouvert maintenant »
 src/          interface (Vite) : agenda, carte, discussion, voix
 shared/       types communs
 ```
@@ -70,7 +72,7 @@ shared/       types communs
 ## Limites actuelles
 
 - **Transports en commun** non gérés (seuls voiture, marche et vélo sont calculés).
-- **Services OSM publics** (Nominatim, Valhalla FOSSGIS, tuiles) : adaptés à un prototype, pas à un usage intensif. Pour la production, héberger ou louer ces services.
+- **Services OSM publics** (Nominatim, Valhalla FOSSGIS, Overpass, Photon, tuiles) : adaptés à un prototype, pas à un usage intensif. Pour la production, héberger ou louer ces services.
 - **Historique de discussion en mémoire** : perdu au redémarrage du serveur.
 - **Reconnaissance vocale** : Chrome, Edge et Safari (pas Firefox).
 - Agenda local, pas encore synchronisé avec Google Agenda ou un autre calendrier.

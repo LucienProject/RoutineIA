@@ -1,7 +1,7 @@
 import "./style.css";
 import type { ChatResponse, UiAction } from "../shared/types";
 import { initAgenda, refreshAgenda, resizeAgenda } from "./agenda";
-import { clearMap, initMap, resizeMap, showMarker, showRoute, showUserLocation } from "./map";
+import { clearMap, initMap, resizeMap, showMarker, showPlaces, showRoute, showUserLocation } from "./map";
 import { currentLocation, onLocation, watchLocation } from "./location";
 import { listen, speak, stopSpeaking, voiceInputSupported, type Listener } from "./voice";
 
@@ -102,6 +102,9 @@ function applyActions(actions: UiAction[]): void {
         break;
       case "map.marker":
         showMarker(action.place);
+        break;
+      case "map.places":
+        showPlaces(action.center, action.label, action.openNow, action.places);
         break;
       case "map.clear":
         clearMap();

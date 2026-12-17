@@ -1,14 +1,36 @@
 // Les actions que l'agent peut effectuer sur l'agenda et la carte.
 // Chaque outil = une définition (envoyée à Claude) + une fonction qui l'exécute.
-import type { CalendarEvent, RoadAvoidance, TravelMode, UiAction, UserLocation } from "../shared/types.js";
+import type { CalendarEvent, NearbyPlace, Place, RoadAvoidance, TravelMode, UiAction, UserLocation } from "../shared/types.js";
 import * as store from "./store.js";
 import { computeRoute, geocode, isSelfReference, searchPlaces } from "./geo.js";
+import { CATEGORIES, MAX_RADIUS, searchNearby } from "./poi.js";
 
 export interface ToolContext {
   /** Actions à renvoyer à l'interface (rafraîchir l'agenda, tracer un itinéraire…). */
   actions: UiAction[];
   /** Position de l'utilisateur, si le navigateur l'a fournie. */
   location?: UserLocation;
+  timeZone: string;
+  /** Derniers résultats de search_nearby de la session, par numéro (« lieu:1 »…), pour y aller ensuite. */
+  nearby: Map<string, NearbyPlace>;
+}
+
+/** « lieu:2 », « Lieu 2 », « #2 » : un résultat de la dernière recherche autour. */
+const RESULT_REF = /^\s*(?:lieu\s*[:#]?\s*|#)(\d+)\s*$/i;
+
+/** Résout un lieu : résultat de recherche, position de l'utilisateur ou nom à géocoder. */
+async function resolvePlace(query: string, ctx: ToolContext): Promise<Place> {
+  const ref = RESULT_REF.exec(query);
+  if (ref) {
+    const place = ctx.nearby.get(ref[1]);
+    if (!place) throw new Error(`Aucun résultat n°${ref[1]} dans la dernière recherche : relance search_nearby.`);
+    return { name: [place.name, place.address].filter(Boolean).join(", "), lat: place.lat, lon: place.lon };
+  }
+  return geocode(query, ctx.location);
+}
+
+function formatDistance(meters: number): string {
+  return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1).replace(".", ",")} km`;
 }
 
 /** Définition d'outil au format « function calling » (OpenAI / Ollama). */
@@ -203,7 +225,7 @@ export const TOOLS: ToolSpec[] = [
     definition: {
       name: "create_route",
       description:
-        "Calcule un itinéraire entre deux lieux et le trace sur la carte. Appelle-le directement avec les noms des lieux, il les géolocalise lui-même. Donne des noms précis avec la ville, ex. « Gare de Lyon, Paris », « Opéra Garnier, Paris ». Pour la position actuelle de l'utilisateur, passe exactement « ma position ». Peut éviter autoroutes, péages, ferries et routes non goudronnées.",
+        "Calcule un itinéraire entre deux lieux et le trace sur la carte. Appelle-le directement avec les noms des lieux, il les géolocalise lui-même. Donne des noms précis avec la ville, ex. « Gare de Lyon, Paris », « Opéra Garnier, Paris ». Pour la position actuelle de l'utilisateur, passe exactement « ma position ». Pour aller à un résultat de search_nearby, passe son id (« lieu:1 »…). Peut éviter autoroutes, péages, ferries et routes non goudronnées.",
       parameters: {
         type: "object",
         properties: {
@@ -235,8 +257,8 @@ export const TOOLS: ToolSpec[] = [
           `Impossible d'éviter ${unsupported.map((a) => UNSUPPORTED_AVOIDANCES[a]).join(" et ")} : le calcul d'itinéraire ne le permet pas. Dis-le à l'utilisateur et propose d'éviter les autoroutes ou les péages à la place ; ne trace rien d'autre sans son accord.`,
         );
       const [from, to] = await Promise.all([
-        geocode(input.from as string, ctx.location),
-        geocode(input.to as string, ctx.location),
+        resolvePlace(input.from as string, ctx),
+        resolvePlace(input.to as string, ctx),
       ]);
       const avoid = AVOIDANCES.filter((a) => requested.includes(a) || (a === "busy_roads" && quietInstead));
       const route = await computeRoute(from, to, mode, avoid);
@@ -252,6 +274,74 @@ export const TOOLS: ToolSpec[] = [
         distance_km: Math.round(route.distanceMeters / 100) / 10,
         duration_min: Math.round(route.durationSeconds / 60),
         duration_text: formatDuration(route.durationSeconds),
+      };
+    },
+  },
+  {
+    definition: {
+      name: "search_nearby",
+      description:
+        "Cherche des lieux publics ou commerces d'une catégorie autour d'un point (« une boulangerie près de moi », « pharmacies ouvertes autour de la gare de Lyon ») et les affiche sur la carte, numérotés du plus proche au plus loin. Pour y aller ensuite, passe l'id du résultat (« lieu:1 ») à create_route.",
+      parameters: {
+        type: "object",
+        properties: {
+          category: { type: "string", enum: Object.keys(CATEGORIES) },
+          near: {
+            type: "string",
+            description: "Centre de la recherche : « ma position » (par défaut) ou un lieu avec sa ville, ex. « Gare de Lyon, Paris ».",
+          },
+          open_now: { type: "boolean", description: "true seulement si l'utilisateur veut des lieux ouverts maintenant (« ouvert », « en ce moment »)." },
+          radius_m: { type: "number", description: `Rayon en mètres, seulement si l'utilisateur en donne un (max ${MAX_RADIUS}). Sinon, un rayon adapté à la catégorie.` },
+        },
+        required: ["category"],
+      },
+    },
+    run: async (input, ctx) => {
+      const key = input.category as string;
+      const category = CATEGORIES[key];
+      if (!category) throw new Error(`Catégorie inconnue : ${key}. Catégories possibles : ${Object.keys(CATEGORIES).join(", ")}.`);
+      const center = await geocode(typeof input.near === "string" && input.near.trim() ? input.near : "ma position", ctx.location);
+      const wantsOpen = input.open_now === true;
+      const result = await searchNearby({
+        category: key,
+        center,
+        radius: typeof input.radius_m === "number" ? input.radius_m : undefined,
+        openNow: wantsOpen,
+        timeZone: ctx.timeZone,
+      });
+      // « Ouvert » affiché seulement s'il a vraiment été vérifié.
+      const openNow = wantsOpen && !result.hoursUnavailable;
+
+      ctx.nearby.clear();
+      result.places.forEach((p, i) => ctx.nearby.set(String(i + 1), p));
+      if (result.places.length) {
+        ctx.actions.push({ type: "map.places", center, label: category.label, openNow, places: result.places });
+      }
+
+      const scope = `${category.label}${openNow ? " ouvert(e)s maintenant" : ""} dans un rayon de ${formatDistance(result.radius)}`;
+      return {
+        recherche: scope,
+        trouves: result.places.length,
+        ...(result.source === "photon" && {
+          note: result.hoursUnavailable
+            ? "IMPORTANT : le service des horaires est en panne, impossible de vérifier ce qui est ouvert. Ces lieux sont les plus proches, ouverts ou non. Dis-le clairement à l'utilisateur."
+            : "Source de secours utilisée (service principal en panne) : résultats peut-être incomplets, sans horaires.",
+        }),
+        ...(openNow &&
+          result.unknownHours > 0 && {
+            horaires_inconnus: `${result.unknownHours} autre(s) lieu(x) sans horaires connus, écartés.`,
+          }),
+        ...(result.places.length === 0 && {
+          note: openNow && result.found > 0 ? `${result.found} trouvé(s), mais aucun ouvert maintenant.` : `Aucun lieu trouvé.`,
+        }),
+        resultats: result.places.map((p, i) => ({
+          id: `lieu:${i + 1}`,
+          nom: p.name,
+          distance: formatDistance(p.distanceMeters),
+          adresse: p.address,
+          ouvert: p.openNow === null ? "inconnu" : p.openNow,
+          horaires: p.openingHours,
+        })),
       };
     },
   },

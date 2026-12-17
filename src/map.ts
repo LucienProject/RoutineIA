@@ -1,7 +1,7 @@
 // Panneau carte (Leaflet + tuiles OpenStreetMap).
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { Place, Route, UserLocation } from "../shared/types";
+import type { NearbyPlace, Place, Route, UserLocation } from "../shared/types";
 
 let map: L.Map;
 let layer: L.LayerGroup;
@@ -56,6 +56,77 @@ export function showUserLocation(location: UserLocation): void {
     .addTo(userLayer);
   // Sans rien d'autre à montrer, la carte se centre sur l'utilisateur plutôt que sur toute la France.
   if (!focus) map.setView(at, 13);
+}
+
+const OPEN_LABEL = { true: "Ouvert", false: "Fermé" } as const;
+
+function numberedPin(n: number, state: boolean | null) {
+  return L.divIcon({
+    className: `pin-number ${state === null ? "unknown" : state ? "open" : "closed"}`,
+    html: `<span>${n}</span>`,
+    iconSize: [26, 26],
+    iconAnchor: [13, 13],
+  });
+}
+
+function formatDistance(meters: number): string {
+  return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1).replace(".", ",")} km`;
+}
+
+/** Fiche d'un lieu. Construite en DOM : les textes viennent d'OpenStreetMap, jamais injectés en HTML. */
+function placePopup(n: number, place: NearbyPlace): HTMLElement {
+  const el = document.createElement("div");
+  el.className = "place-popup";
+  const line = (className: string, text: string) => {
+    const div = document.createElement("div");
+    div.className = className;
+    div.textContent = text;
+    el.append(div);
+    return div;
+  };
+  line("place-name", `${n}. ${place.name}`);
+  const state = place.openNow === null ? "Horaires inconnus" : OPEN_LABEL[`${place.openNow}`];
+  line(`place-state ${place.openNow === null ? "unknown" : place.openNow ? "open" : "closed"}`, `${state} · ${formatDistance(place.distanceMeters)}`);
+  if (place.address) line("place-meta", place.address);
+  if (place.openingHours) line("place-meta", place.openingHours);
+  if (place.phone) {
+    const a = document.createElement("a");
+    a.href = `tel:${place.phone.replace(/[^+\d]/g, "")}`;
+    a.textContent = place.phone;
+    line("place-meta", "").append(a);
+  }
+  if (place.website && /^https?:\/\//.test(place.website)) {
+    const a = document.createElement("a");
+    a.href = place.website;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = "Site web";
+    line("place-meta", "").append(a);
+  }
+  return el;
+}
+
+export function showPlaces(center: Place, label: string, openNow: boolean, places: NearbyPlace[]): void {
+  clearMap();
+  const bounds = L.latLngBounds([[center.lat, center.lon]]);
+  if (center.name !== "Ma position")
+    L.marker([center.lat, center.lon], { icon: pin("#1f3a5f") }).bindPopup(center.name).addTo(layer);
+  places.forEach((place, i) => {
+    L.marker([place.lat, place.lon], { icon: numberedPin(i + 1, place.openNow), zIndexOffset: 1000 - i })
+      .bindPopup(placePopup(i + 1, place))
+      .addTo(layer);
+    bounds.extend([place.lat, place.lon]);
+  });
+  focus = bounds.pad(0.1);
+  map.fitBounds(focus, FIT);
+
+  info.innerHTML = "";
+  const title = document.createElement("strong");
+  title.textContent = `${places.length} ${label}${openNow ? " ouvert(e)s maintenant" : ""}`;
+  const meta = document.createElement("span");
+  meta.textContent = `Autour de ${center.name === "Ma position" ? "votre position" : shortName(center)} · la plus proche à ${formatDistance(places[0].distanceMeters)}`;
+  info.append(title, meta);
+  info.hidden = false;
 }
 
 /** À appeler quand le panneau devient visible, avant de cadrer la carte. */
