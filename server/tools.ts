@@ -1,12 +1,14 @@
 // Les actions que l'agent peut effectuer sur l'agenda et la carte.
 // Chaque outil = une définition (envoyée à Claude) + une fonction qui l'exécute.
-import type { CalendarEvent, TravelMode, UiAction } from "../shared/types.js";
+import type { CalendarEvent, TravelMode, UiAction, UserLocation } from "../shared/types.js";
 import * as store from "./store.js";
-import { computeRoute, geocode, searchPlaces } from "./geo.js";
+import { computeRoute, geocode, isSelfReference, searchPlaces } from "./geo.js";
 
 export interface ToolContext {
   /** Actions à renvoyer à l'interface (rafraîchir l'agenda, tracer un itinéraire…). */
   actions: UiAction[];
+  /** Position de l'utilisateur, si le navigateur l'a fournie. */
+  location?: UserLocation;
 }
 
 /** Définition d'outil au format « function calling » (OpenAI / Ollama). */
@@ -173,13 +175,17 @@ export const TOOLS: ToolSpec[] = [
       parameters: {
         type: "object",
         properties: {
-          query: { type: "string", description: "Nom et ville, ex. « Opéra Garnier, Paris »." },
+          query: {
+            type: "string",
+            description: "Nom et ville, ex. « Opéra Garnier, Paris ». « ma position » pour montrer où se trouve l'utilisateur.",
+          },
         },
         required: ["query"],
       },
     },
     run: async (input, ctx) => {
-      const places = await searchPlaces(input.query as string);
+      const query = input.query as string;
+      const places = isSelfReference(query) ? [await geocode(query, ctx.location)] : await searchPlaces(query, 3, ctx.location);
       if (places.length === 0) throw new Error(`Lieu introuvable : « ${input.query} »`);
       ctx.actions.push({ type: "map.marker", place: places[0] });
       return places;
@@ -189,7 +195,7 @@ export const TOOLS: ToolSpec[] = [
     definition: {
       name: "create_route",
       description:
-        "Calcule un itinéraire entre deux lieux et le trace sur la carte. Appelle-le directement avec les noms des lieux, il les géolocalise lui-même. Donne des noms précis avec la ville, ex. « Gare de Lyon, Paris », « Opéra Garnier, Paris ».",
+        "Calcule un itinéraire entre deux lieux et le trace sur la carte. Appelle-le directement avec les noms des lieux, il les géolocalise lui-même. Donne des noms précis avec la ville, ex. « Gare de Lyon, Paris », « Opéra Garnier, Paris ». Pour la position actuelle de l'utilisateur, passe exactement « ma position ».",
       parameters: {
         type: "object",
         properties: {
@@ -205,7 +211,10 @@ export const TOOLS: ToolSpec[] = [
       },
     },
     run: async (input, ctx) => {
-      const [from, to] = await Promise.all([geocode(input.from as string), geocode(input.to as string)]);
+      const [from, to] = await Promise.all([
+        geocode(input.from as string, ctx.location),
+        geocode(input.to as string, ctx.location),
+      ]);
       const route = await computeRoute(from, to, MODES.includes(input.mode as TravelMode) ? (input.mode as TravelMode) : "driving");
       ctx.actions.push({ type: "map.route", route });
       return {

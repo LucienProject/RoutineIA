@@ -4,6 +4,16 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_MODEL, LlmError, chat, listModels, resetSession } from "./agent.js";
 import { listEvents } from "./store.js";
+import type { UserLocation } from "../shared/types.js";
+
+/** Position envoyée par le navigateur, ignorée si elle n'est pas valide. */
+function parseLocation(value: unknown): UserLocation | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { lat, lon, accuracy } = value as Record<string, unknown>;
+  if (typeof lat !== "number" || typeof lon !== "number") return undefined;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return undefined;
+  return { lat, lon, ...(typeof accuracy === "number" ? { accuracy } : {}) };
+}
 
 const app = express();
 app.use(express.json());
@@ -21,7 +31,7 @@ app.get("/api/models", async (_req, res) => {
 });
 
 app.post("/api/chat", async (req, res) => {
-  const { sessionId, message, timeZone, model } = req.body ?? {};
+  const { sessionId, message, timeZone, model, location } = req.body ?? {};
   if (typeof sessionId !== "string" || typeof message !== "string" || !message.trim()) {
     res.status(400).json({ error: "sessionId et message sont requis" });
     return;
@@ -33,6 +43,7 @@ app.post("/api/chat", async (req, res) => {
         message.trim(),
         typeof timeZone === "string" ? timeZone : "Europe/Paris",
         typeof model === "string" && model ? model : undefined,
+        parseLocation(location),
       ),
     );
   } catch (err) {

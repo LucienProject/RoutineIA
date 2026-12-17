@@ -1,7 +1,8 @@
 import "./style.css";
 import type { ChatResponse, UiAction } from "../shared/types";
 import { initAgenda, refreshAgenda, resizeAgenda } from "./agenda";
-import { clearMap, initMap, resizeMap, showMarker, showRoute } from "./map";
+import { clearMap, initMap, resizeMap, showMarker, showRoute, showUserLocation } from "./map";
+import { currentLocation, onLocation, watchLocation } from "./location";
 import { listen, speak, stopSpeaking, voiceInputSupported, type Listener } from "./voice";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -20,6 +21,8 @@ const modelSel = $<HTMLSelectElement>("model");
 
 initAgenda($("calendar"));
 initMap($("map"), $("route-info"));
+watchLocation();
+onLocation(showUserLocation);
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 let sessionId = crypto.randomUUID();
@@ -129,7 +132,7 @@ async function send(text: string): Promise<void> {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, message, timeZone, model: modelSel.value }),
+      body: JSON.stringify({ sessionId, message, timeZone, model: modelSel.value, location: currentLocation() }),
     });
     const data = (await res.json()) as ChatResponse & { error?: string };
     pending.remove();

@@ -1,13 +1,15 @@
 // Panneau carte (Leaflet + tuiles OpenStreetMap).
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import type { Place, Route } from "../shared/types";
+import type { Place, Route, UserLocation } from "../shared/types";
 
 let map: L.Map;
 let layer: L.LayerGroup;
 /** Cadre de ce qui est affiché, pour recadrer quand le panneau change de taille. */
 let focus: L.LatLngBounds | null = null;
 let info: HTMLElement;
+/** Point « Vous êtes ici », dans sa propre couche : il reste quand la carte est effacée. */
+let userLayer: L.LayerGroup;
 
 // Marge basse plus grande : la fiche de l'itinéraire recouvre le bas de la carte.
 const FIT: L.FitBoundsOptions = { paddingTopLeft: [40, 40], paddingBottomRight: [40, 120] };
@@ -30,6 +32,7 @@ export function initMap(el: HTMLElement, infoEl: HTMLElement): void {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>',
   }).addTo(map);
   layer = L.layerGroup().addTo(map);
+  userLayer = L.layerGroup().addTo(map);
   // La largeur du panneau change quand l'agenda s'ouvre ou se ferme à côté.
   new ResizeObserver(() => {
     map.invalidateSize();
@@ -39,6 +42,18 @@ export function initMap(el: HTMLElement, infoEl: HTMLElement): void {
 
 function shortName(place: Place): string {
   return place.name.split(",").slice(0, 2).join(",");
+}
+
+export function showUserLocation(location: UserLocation): void {
+  userLayer.clearLayers();
+  const at = L.latLng(location.lat, location.lon);
+  if (location.accuracy)
+    L.circle(at, { radius: location.accuracy, color: "#2f6fd6", weight: 0, fillOpacity: 0.12, interactive: false }).addTo(userLayer);
+  L.circleMarker(at, { radius: 7, color: "#fff", weight: 2, fillColor: "#2f6fd6", fillOpacity: 1 })
+    .bindPopup("Vous êtes ici")
+    .addTo(userLayer);
+  // Sans rien d'autre à montrer, la carte se centre sur l'utilisateur plutôt que sur toute la France.
+  if (!focus) map.setView(at, 13);
 }
 
 /** À appeler quand le panneau devient visible, avant de cadrer la carte. */

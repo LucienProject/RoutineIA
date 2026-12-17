@@ -1,7 +1,7 @@
 // La boucle de l'agent : le modèle choisit les outils, le serveur les exécute, jusqu'à la réponse finale.
 // Le modèle est servi par Ollama derrière une API compatible OpenAI (/v1/chat/completions), comme dans Jin.
 import { randomUUID } from "node:crypto";
-import type { ChatResponse, UiAction } from "../shared/types.js";
+import type { ChatResponse, UiAction, UserLocation } from "../shared/types.js";
 import { TOOL_DEFINITIONS, runTool } from "./tools.js";
 
 const API_BASE = process.env.LLM_API_BASE ?? "https://api.jin-robot.casa";
@@ -80,7 +80,7 @@ function cleanReply(text: string): string {
 
 // --- Consignes ---
 
-function systemPrompt(timeZone: string): string {
+function systemPrompt(timeZone: string, location?: UserLocation): string {
   const now = new Date();
   const today = new Intl.DateTimeFormat("fr-FR", {
     timeZone,
@@ -102,6 +102,11 @@ Agenda :
 - Pour modifier ou supprimer, retrouve d'abord l'événement avec list_events. S'il y a plusieurs candidats, demande lequel.
 
 Carte :
+${
+  location
+    ? `- Position actuelle de l'utilisateur (géolocalisation du navigateur) : ${location.lat.toFixed(5)}, ${location.lon.toFixed(5)}. Quand il parle de « ici », « ma position », « où je suis », ou ne donne pas de point de départ pour un itinéraire, passe exactement « ma position » à l'outil.`
+    : "- La position actuelle de l'utilisateur est inconnue (géolocalisation non autorisée). S'il demande un itinéraire depuis « ici » ou sans point de départ, demande-lui d'où il part : n'invente jamais de lieu."
+}
 - Pour un itinéraire, appelle directement create_route avec des lieux précis et leur ville (« Opéra » à Paris = « Opéra Garnier, Paris »), sans chercher les lieux avant ni demander de précision. Mode driving, sauf si l'utilisateur dit explicitement à pied ou à vélo. Les transports en commun ne sont pas pris en charge : dis-le si on te les demande et propose la marche ou la voiture.
 
 Agis directement quand la demande est claire, sans demander de confirmation. Réponds ensuite en une ou deux phrases courtes, en français, sans markdown : ta réponse peut être lue à voix haute. Annonce ce que tu as fait (date retenue, distance et durée d'un trajet).`;
@@ -117,6 +122,7 @@ export async function chat(
   message: string,
   timeZone: string,
   model = DEFAULT_MODEL,
+  location?: UserLocation,
 ): Promise<ChatResponse> {
   const history = sessions.get(sessionId) ?? [];
   const turn: Message[] = [...history, { role: "user", content: message }];
@@ -124,7 +130,7 @@ export async function chat(
 
   for (let step = 0; step < MAX_STEPS; step++) {
     // Les consignes (avec la date du jour) sont recalculées à chaque appel, hors historique.
-    const reply = await complete(model, [{ role: "system", content: systemPrompt(timeZone) }, ...turn]);
+    const reply = await complete(model, [{ role: "system", content: systemPrompt(timeZone, location) }, ...turn]);
     const toolCalls = (reply.tool_calls ?? []).map((c) => ({ ...c, id: c.id || randomUUID() }));
 
     turn.push({ role: "assistant", content: reply.content ?? "", ...(toolCalls.length ? { tool_calls: toolCalls } : {}) });
@@ -139,7 +145,7 @@ export async function chat(
       const result =
         args === null
           ? { content: "Arguments JSON invalides, réessaie.", isError: true }
-          : await runTool(call.function.name, args, { actions });
+          : await runTool(call.function.name, args, { actions, location });
       console.log(`[outil] ${call.function.name}(${JSON.stringify(args)}) → ${result.isError ? "ERREUR " : ""}${result.content.slice(0, 200)}`);
       turn.push({
         role: "tool",

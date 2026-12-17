@@ -18,6 +18,14 @@ export interface Place {
   lon: number;
 }
 
+/** Position de l'utilisateur fournie par le navigateur (API Geolocation). */
+export interface UserLocation {
+  lat: number;
+  lon: number;
+  /** Précision en mètres */
+  accuracy?: number;
+}
+
 export type TravelMode = "driving" | "walking" | "cycling";
 
 export interface Route {
@@ -42,6 +50,9 @@ export type UiAction =
 export interface ChatRequest {
   sessionId: string;
   message: string;
+  timeZone?: string;
+  model?: string;
+  location?: UserLocation;
 }
 
 export interface ChatResponse {
