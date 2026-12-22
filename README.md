@@ -53,6 +53,29 @@ Le modèle doit savoir **appeler des outils** (*function calling*). Tests effect
 | Carte | `search_nearby` | « Trouve une boulangerie ouverte près de moi », « Pharmacies autour de la Bastille », puis « Emmène-moi à la plus proche » |
 | Carte | `clear_map` | « Efface la carte » |
 
+### Lieux : OpenStreetMap + Overture Maps
+
+`search_nearby` interroge OpenStreetMap (Overpass, avec horaires) puis le complète avec [Overture Maps](https://overturemaps.org) en Île-de-France. Overture regroupe notamment des lieux issus de Meta, Foursquare et Microsoft ; il recense beaucoup plus de commerces qu'OpenStreetMap, mais **sans horaires**. Ses lieux s'affichent donc « horaires inconnus » et ne sortent pas quand on demande « ouvert maintenant ».
+
+Un lieu présent dans les deux bases (même catégorie, à moins de 25 m, ou à moins de 80 m avec le même nom) garde sa fiche OpenStreetMap, complétée par l'adresse, le téléphone ou le site d'Overture s'il lui en manque.
+
+Les données Overture sont préparées une fois, en local (environ 63 000 lieux, 12 Mo, une minute) :
+
+```bash
+npm run overture:update            # dernière version publiée par Overture (mensuelle)
+npm run overture:update -- 2026-12-16.0   # ou une version précise
+```
+
+Le fichier `data/overture-idf.json` n'est pas versionné. Sans lui, la recherche fonctionne sur OpenStreetMap seul. Le script écarte le déchet relevé en comparant les deux bases autour de Paris :
+
+- les lieux signalés fermés ;
+- ceux dont le code postal contredit la position (lieu parisien hors de Paris, ou l'inverse) ;
+- ceux qui ne viennent que du registre d'entreprises BrightQuery (sociétés, professionnels : pas des commerces) ;
+- ceux dont le nom ne ressemble pas à la catégorie, sauf fiabilité Overture d'au moins 0,9 (pour certaines catégories, comme les pharmacies, le nom est obligatoire) ;
+- les doublons (anciens noms d'un même commerce à la même adresse).
+
+La correspondance entre catégories de l'application et catégories Overture est dans `CATEGORIES` ([server/poi.ts](server/poi.ts)).
+
 Pour ajouter une action : une entrée dans `TOOLS` ([server/tools.ts](server/tools.ts)) et, si elle doit modifier l'écran, un nouveau type dans `UiAction` ([shared/types.ts](shared/types.ts)) géré dans `applyActions` ([src/main.ts](src/main.ts)).
 
 ## Structure
@@ -64,7 +87,10 @@ server/
   tools.ts    définitions et exécution des outils
   store.ts    événements stockés dans data/events.json
   geo.ts      géocodage Nominatim + itinéraires Valhalla
-  poi.ts      lieux publics et commerces autour d'un point (Overpass, secours Photon) + « ouvert maintenant »
+  poi.ts      lieux publics et commerces autour d'un point (Overpass, secours Photon, complément Overture) + « ouvert maintenant »
+  overture.ts lieux Overture Maps d'Île-de-France, lus depuis data/overture-idf.json
+scripts/
+  overture-update.ts  prépare data/overture-idf.json depuis les fichiers publiés par Overture
 src/          interface (Vite) : agenda, carte, discussion, voix
 shared/       types communs
 ```
@@ -73,6 +99,7 @@ shared/       types communs
 
 - **Transports en commun** non gérés (seuls voiture, marche et vélo sont calculés).
 - **Services OSM publics** (Nominatim, Valhalla FOSSGIS, Overpass, Photon, tuiles) : adaptés à un prototype, pas à un usage intensif. Pour la production, héberger ou louer ces services.
+- **Overture limité à l'Île-de-France** (zone fixée dans `scripts/overture-update.ts`), sans horaires, à rafraîchir à la main chaque mois ou deux.
 - **Historique de discussion en mémoire** : perdu au redémarrage du serveur.
 - **Reconnaissance vocale** : Chrome, Edge et Safari (pas Firefox).
 - Agenda local, pas encore synchronisé avec Google Agenda ou un autre calendrier.

@@ -31,7 +31,8 @@ export function initMap(el: HTMLElement, infoEl: HTMLElement): void {
   map = L.map(el).setView([46.6, 2.4], 6); // France
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>',
+    attribution:
+      '&copy; <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>, lieux complétés par <a href="https://overturemaps.org">Overture Maps</a>',
   }).addTo(map);
   layer = L.layerGroup().addTo(map);
   userLayer = L.layerGroup().addTo(map);
@@ -73,7 +74,7 @@ function formatDistance(meters: number): string {
   return meters < 1000 ? `${Math.round(meters / 10) * 10} m` : `${(meters / 1000).toFixed(1).replace(".", ",")} km`;
 }
 
-/** Fiche d'un lieu. Construite en DOM : les textes viennent d'OpenStreetMap, jamais injectés en HTML. */
+/** Fiche d'un lieu. Construite en DOM : les textes viennent d'OpenStreetMap ou d'Overture, jamais injectés en HTML. */
 function placePopup(n: number, place: NearbyPlace): HTMLElement {
   const el = document.createElement("div");
   el.className = "place-popup";
@@ -103,6 +104,7 @@ function placePopup(n: number, place: NearbyPlace): HTMLElement {
     a.textContent = "Site web";
     line("place-meta", "").append(a);
   }
+  if (place.source === "overture") line("place-meta place-source", "Source : Overture Maps (sans horaires)");
   return el;
 }
 

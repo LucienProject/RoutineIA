@@ -20,8 +20,10 @@ export interface Place {
 
 /** Lieu public ou commerce trouvé autour d'un point. */
 export interface NearbyPlace extends Place {
-  /** Identifiant OpenStreetMap, ex. « node/123 » */
+  /** Identifiant OpenStreetMap (« node/123 ») ou Overture (« overture/… ») */
   id: string;
+  /** osm : OpenStreetMap, avec horaires quand ils sont connus. overture : Overture Maps, jamais d'horaires. */
+  source: "osm" | "overture";
   distanceMeters: number;
   address?: string;
   /** Horaires au format OpenStreetMap, ex. « Mo-Sa 07:00-20:00 » */

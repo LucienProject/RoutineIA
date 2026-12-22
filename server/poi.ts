@@ -1,7 +1,10 @@
-// Recherche de lieux publics et commerces autour d'un point, par catégorie OpenStreetMap.
-// Source principale : Overpass (exhaustif, avec horaires). Secours : Photon (rapide, sans horaires).
+// Recherche de lieux publics et commerces autour d'un point, par catégorie.
+// Source principale : Overpass (OpenStreetMap, avec horaires). Secours : Photon (rapide, sans horaires).
+// Complément : Overture Maps (Île-de-France), qui ajoute les commerces absents d'OpenStreetMap, sans horaires.
 import opening_hours from "opening_hours";
 import type { NearbyPlace, Place } from "../shared/types.js";
+import { distanceMeters } from "./distance.js";
+import { overtureNearby, type OverturePlace } from "./overture.js";
 
 const USER_AGENT = "agenda-map-agent-demo/0.1";
 
@@ -14,57 +17,104 @@ interface Category {
   word: string;
   /** Rayon de recherche par défaut, en mètres */
   radius: number;
+  /** Correspondance dans la base de lieux Overture Maps (voir server/overture.ts) */
+  overture: OvertureMatch;
+}
+
+/**
+ * Lieux Overture retenus pour une catégorie. Overture mélange de vrais commerces, des doublons et du hors-sujet
+ * (registre d'entreprises) : un lieu n'est gardé que si son nom ressemble à la catégorie ou si sa fiabilité est très élevée.
+ */
+export interface OvertureMatch {
+  /** Valeurs de taxonomy.primary */
+  primary?: string[];
+  /** Valeur de basic_category, pour les familles très découpées (restaurants, bars) */
+  basic?: string;
+  /** Nom typique de la catégorie */
+  name?: RegExp;
+  /** Le nom DOIT correspondre (catégorie trop mélangée chez Overture) */
+  nameRequired?: boolean;
+  /** Nom qui exclut le lieu, même très fiable */
+  notName?: RegExp;
 }
 
 export const CATEGORIES: Record<string, Category> = {
-  boulangerie: { label: "boulangeries", tags: ["shop=bakery"], word: "boulangerie", radius: 800 },
-  patisserie: { label: "pâtisseries", tags: ["shop=pastry"], word: "pâtisserie", radius: 1000 },
-  boucherie: { label: "boucheries", tags: ["shop=butcher"], word: "boucherie", radius: 1000 },
-  fromagerie: { label: "fromageries", tags: ["shop=cheese"], word: "fromagerie", radius: 1500 },
-  primeur: { label: "primeurs", tags: ["shop=greengrocer"], word: "primeur", radius: 1000 },
-  supermarche: { label: "supermarchés", tags: ["shop=supermarket"], word: "supermarché", radius: 1500 },
-  superette: { label: "supérettes", tags: ["shop=convenience"], word: "supérette", radius: 800 },
-  marche: { label: "marchés", tags: ["amenity=marketplace"], word: "marché", radius: 2000 },
-  restaurant: { label: "restaurants", tags: ["amenity=restaurant"], word: "restaurant", radius: 500 },
-  restauration_rapide: { label: "restaurations rapides", tags: ["amenity=fast_food"], word: "fast food", radius: 800 },
-  cafe: { label: "cafés", tags: ["amenity=cafe"], word: "café", radius: 500 },
-  bar: { label: "bars", tags: ["amenity=bar", "amenity=pub"], word: "bar", radius: 500 },
-  tabac: { label: "tabacs", tags: ["shop=tobacco"], word: "tabac", radius: 800 },
-  pharmacie: { label: "pharmacies", tags: ["amenity=pharmacy"], word: "pharmacie", radius: 1000 },
-  hopital: { label: "hôpitaux", tags: ["amenity=hospital"], word: "hôpital", radius: 5000 },
-  medecin: { label: "médecins", tags: ["amenity=doctors", "healthcare=doctor"], word: "médecin", radius: 1500 },
-  dentiste: { label: "dentistes", tags: ["amenity=dentist"], word: "dentiste", radius: 1500 },
-  veterinaire: { label: "vétérinaires", tags: ["amenity=veterinary"], word: "vétérinaire", radius: 3000 },
-  distributeur: { label: "distributeurs de billets", tags: ["amenity=atm"], word: "distributeur", radius: 800 },
-  banque: { label: "banques", tags: ["amenity=bank"], word: "banque", radius: 1000 },
-  poste: { label: "bureaux de poste", tags: ["amenity=post_office"], word: "poste", radius: 2000 },
-  station_service: { label: "stations-service", tags: ["amenity=fuel"], word: "station service", radius: 5000 },
-  borne_recharge: { label: "bornes de recharge", tags: ["amenity=charging_station"], word: "borne de recharge", radius: 3000 },
-  parking: { label: "parkings", tags: ["amenity=parking"], word: "parking", radius: 1000 },
-  velos_libre_service: { label: "stations de vélos en libre-service", tags: ["amenity=bicycle_rental"], word: "vélo", radius: 800 },
-  toilettes: { label: "toilettes publiques", tags: ["amenity=toilets"], word: "toilettes", radius: 800 },
-  police: { label: "commissariats", tags: ["amenity=police"], word: "police", radius: 3000 },
-  ecole: { label: "écoles", tags: ["amenity=school"], word: "école", radius: 1500 },
-  parc: { label: "parcs", tags: ["leisure=park"], word: "parc", radius: 1500 },
-  cinema: { label: "cinémas", tags: ["amenity=cinema"], word: "cinéma", radius: 3000 },
-  musee: { label: "musées", tags: ["tourism=museum"], word: "musée", radius: 3000 },
-  hotel: { label: "hôtels", tags: ["tourism=hotel"], word: "hôtel", radius: 1500 },
-  librairie: { label: "librairies", tags: ["shop=books"], word: "librairie", radius: 1500 },
-  fleuriste: { label: "fleuristes", tags: ["shop=florist"], word: "fleuriste", radius: 1500 },
-  coiffeur: { label: "coiffeurs", tags: ["shop=hairdresser"], word: "coiffeur", radius: 800 },
+  boulangerie: { label: "boulangeries", tags: ["shop=bakery"], word: "boulangerie", radius: 800,
+    overture: { primary: ["bakery"], name: /boulang|fournil|\bpains?\b|baguette|bakery/i } },
+  patisserie: { label: "pâtisseries", tags: ["shop=pastry"], word: "pâtisserie", radius: 1000,
+    overture: { primary: ["dessert_shop", "custom_cakes_shop"], name: /p[aâ]tiss|g[aâ]teau|cake/i } },
+  boucherie: { label: "boucheries", tags: ["shop=butcher"], word: "boucherie", radius: 1000,
+    overture: { primary: ["butcher_shop"], name: /boucher|viande|charcut|halal|volaill/i } },
+  fromagerie: { label: "fromageries", tags: ["shop=cheese"], word: "fromagerie", radius: 1500,
+    overture: { primary: ["cheese_shop"], name: /fromag|cr[eè]merie|chees/i } },
+  primeur: { label: "primeurs", tags: ["shop=greengrocer"], word: "primeur", radius: 1000,
+    overture: { primary: ["produce_store", "greengrocer"], name: /primeur|fruits?|l[eé]gumes|maraich/i } },
+  supermarche: { label: "supermarchés", tags: ["shop=supermarket"], word: "supermarché", radius: 1500,
+    // grocery_store mélange supermarchés et épiceries : seules les enseignes connues passent.
+    overture: { primary: ["grocery_store", "discount_store"], nameRequired: true,
+      name: /supermarch|hypermarch|carrefour|monoprix|franprix|auchan|leclerc|intermarch|lidl|aldi|casino|super u|\bu express|g20|naturalia|biocoop|picard|netto|leader price|grand frais|la vie claire|bio c'? ?bon/i } },
+  superette: { label: "supérettes", tags: ["shop=convenience"], word: "supérette", radius: 800,
+    overture: { primary: ["convenience_store"], name: /sup[eé]rette|alimentation|[eé]picerie|8 ?(à|a) ?huit|proxi|vival|spar|coccinelle|diagonal|carrefour city|carrefour express/i } },
+  marche: { label: "marchés", tags: ["amenity=marketplace"], word: "marché", radius: 2000,
+    overture: { primary: ["farmers_market", "market"], name: /march[eé]/i, nameRequired: true } },
+  restaurant: { label: "restaurants", tags: ["amenity=restaurant"], word: "restaurant", radius: 500,
+    overture: { basic: "restaurant" } },
+  restauration_rapide: { label: "restaurations rapides", tags: ["amenity=fast_food"], word: "fast food", radius: 800,
+    overture: { primary: ["fast_food_restaurant"], name: /kebab|burger|tacos|mcdonald|kfc|quick|subway|five guys|pizza|sandwich|snack|food/i } },
+  cafe: { label: "cafés", tags: ["amenity=cafe"], word: "café", radius: 500,
+    overture: { primary: ["cafe", "coffee_shop"], name: /caf[eé]|coffee|espresso|starbucks/i } },
+  bar: { label: "bars", tags: ["amenity=bar", "amenity=pub"], word: "bar", radius: 500,
+    overture: { basic: "bar", name: /\bbar\b|\bpub\b|brasserie|cave|wine|beer|bi[eè]re|cocktail/i } },
+  tabac: { label: "tabacs", tags: ["shop=tobacco"], word: "tabac", radius: 800,
+    overture: { primary: ["tobacco_shop", "bar_tabac"], name: /tabac/i } },
+  pharmacie: { label: "pharmacies", tags: ["amenity=pharmacy"], word: "pharmacie", radius: 1000,
+    // Les vraies pharmacies portent presque toujours « pharmacie » ; le reste est du hors-sujet (labos, marques…).
+    overture: { primary: ["pharmacy"], name: /pharma/i, nameRequired: true, notName: /para ?pharma/i } },
+  hopital: { label: "hôpitaux", tags: ["amenity=hospital"], word: "hôpital", radius: 5000,
+    overture: { primary: ["hospital", "childrens_hospital", "specialty_hospital"], name: /h[oô]pital|hospital|clinique|centre hospitalier|\bch\b|\bchu\b|\bap-hp\b/i, nameRequired: true } },
+  medecin: { label: "médecins", tags: ["amenity=doctors", "healthcare=doctor"], word: "médecin", radius: 1500,
+    overture: { primary: ["doctors_office", "family_practice"], name: /\bdr\b|docteur|m[eé]decin|cabinet|centre m[eé]dical|sant[eé]/i } },
+  dentiste: { label: "dentistes", tags: ["amenity=dentist"], word: "dentiste", radius: 1500,
+    overture: { primary: ["dental_clinic", "general_dentistry", "pediatric_dentistry"], name: /dentist|dentaire|\bdr\b|docteur|cabinet/i } },
+  veterinaire: { label: "vétérinaires", tags: ["amenity=veterinary"], word: "vétérinaire", radius: 3000,
+    overture: { primary: ["veterinarian", "animal_hospital", "veterinary_care"], name: /v[eé]t[eé]rinai|clinique|\bvet\b/i } },
+  distributeur: { label: "distributeurs de billets", tags: ["amenity=atm"], word: "distributeur", radius: 800,
+    overture: { primary: ["atm"], name: /distributeur|\bdab\b|atm|banque|cr[eé]dit|bnp|soci[eé]t[eé] g[eé]n[eé]rale|lcl|caisse|poste/i } },
+  banque: { label: "banques", tags: ["amenity=bank"], word: "banque", radius: 1000,
+    overture: { primary: ["bank", "bank_or_credit_union"], name: /banque|bank|cr[eé]dit|bnp|soci[eé]t[eé] g[eé]n[eé]rale|lcl|caisse d'[eé]pargne|cic\b|hsbc|boursorama|bred/i } },
+  poste: { label: "bureaux de poste", tags: ["amenity=post_office"], word: "poste", radius: 2000,
+    overture: { primary: ["post_office"], name: /poste/i, nameRequired: true } },
+  station_service: { label: "stations-service", tags: ["amenity=fuel"], word: "station service", radius: 5000,
+    overture: { primary: ["gas_station", "fueling_station"], name: /station|total|esso|shell|\bbp\b|avia|carrefour|leclerc|intermarch|auchan|relais/i } },
+  borne_recharge: { label: "bornes de recharge", tags: ["amenity=charging_station"], word: "borne de recharge", radius: 3000,
+    overture: { primary: ["ev_charging_station"], name: /borne|recharge|charg|tesla|ionity|izivia|freshmile|electra|belib/i } },
+  parking: { label: "parkings", tags: ["amenity=parking"], word: "parking", radius: 1000,
+    overture: { primary: ["parking", "parking_garage", "parking_lot"], name: /parking|indigo|saemes|effia|onepark|zenpark/i } },
+  velos_libre_service: { label: "stations de vélos en libre-service", tags: ["amenity=bicycle_rental"], word: "vélo", radius: 800,
+    overture: { primary: ["bike_rental"], name: /v[eé]lib|v[eé]lo|bike/i } },
+  toilettes: { label: "toilettes publiques", tags: ["amenity=toilets"], word: "toilettes", radius: 800,
+    overture: { primary: ["public_restroom"], name: /toilette|sanisette|wc/i } },
+  police: { label: "commissariats", tags: ["amenity=police"], word: "police", radius: 3000,
+    overture: { primary: ["police_station"], name: /police|commissariat|gendarmerie/i, nameRequired: true } },
+  ecole: { label: "écoles", tags: ["amenity=school"], word: "école", radius: 1500,
+    overture: { primary: ["school", "elementary_school", "middle_school", "high_school", "public_school", "private_school"], name: /[eé]cole|coll[eè]ge|lyc[eé]e|groupe scolaire/i, nameRequired: true } },
+  parc: { label: "parcs", tags: ["leisure=park"], word: "parc", radius: 1500,
+    overture: { primary: ["park"], name: /parc|jardin|square|bois|park/i, nameRequired: true } },
+  cinema: { label: "cinémas", tags: ["amenity=cinema"], word: "cinéma", radius: 3000,
+    overture: { primary: ["movie_theater"], name: /cin[eé]|path[eé]|gaumont|ugc|mk2|cgr|megarama|studio|max linder|grand rex/i, nameRequired: true } },
+  musee: { label: "musées", tags: ["tourism=museum"], word: "musée", radius: 3000,
+    overture: { primary: ["museum", "art_museum", "history_museum", "science_museum", "contemporary_art_museum", "modern_art_museum", "design_museum", "childrens_museum", "photography_museum"], name: /mus[eé]e|museum|fondation|galerie|maison/i } },
+  hotel: { label: "hôtels", tags: ["tourism=hotel"], word: "hôtel", radius: 1500,
+    overture: { primary: ["hotel"], name: /h[oô]tel|ibis|novotel|mercure|kyriad|campanile|b&b|holiday inn|hilton|marriott|best western|residence/i } },
+  librairie: { label: "librairies", tags: ["shop=books"], word: "librairie", radius: 1500,
+    overture: { primary: ["bookstore", "used_bookstore", "comic_books_store"], name: /librair|livre|book|bd\b|bouquin|fnac|gibert/i, nameRequired: true } },
+  fleuriste: { label: "fleuristes", tags: ["shop=florist"], word: "fleuriste", radius: 1500,
+    overture: { primary: ["florist", "flowers_and_gifts_store"], name: /fleur|flor|monceau|interflora|bouquet/i } },
+  coiffeur: { label: "coiffeurs", tags: ["shop=hairdresser"], word: "coiffeur", radius: 800,
+    overture: { primary: ["hair_salon", "barber", "hair_stylist"], name: /coiff|barb|hair|cheveu|salon|dessange|franck provost|jean louis david|saint algue|tchip/i } },
 };
 
 export const MAX_RADIUS = 20_000;
-
-// --- Distances ---
-
-function distanceMeters(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
-  const rad = (x: number) => (x * Math.PI) / 180;
-  const h =
-    Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
-    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
-  return Math.round(2 * 6_371_000 * Math.asin(Math.sqrt(h)));
-}
 
 // --- Horaires ---
 
@@ -169,6 +219,7 @@ async function overpass(category: Category, center: Place, radius: number): Prom
             openingHours: tags.opening_hours,
             phone: tags.phone ?? tags["contact:phone"],
             website: tags.website ?? tags["contact:website"],
+            source: "osm" as const,
           },
         ];
       });
@@ -218,9 +269,70 @@ async function photon(category: Category, center: Place, radius: number): Promis
         lon,
         distanceMeters: distanceMeters(center, { lat, lon }),
         address: [street, p.city].filter(Boolean).join(", ") || undefined,
+        source: "osm" as const,
       };
     })
     .filter((p) => p.distanceMeters <= radius);
+}
+
+// --- Fusion avec Overture ---
+
+/** Mots trop courants pour distinguer deux commerces (« Boulangerie du Marché » ≈ « Au Marché »). */
+const NAME_NOISE =
+  /\b(boulangerie|patisserie|pharmacie|restaurant|cafe|bar|hotel|librairie|boucherie|fromagerie|la|le|les|l|de|du|des|d|et|au|aux|chez|sarl|sas|paris)\b/g;
+
+function nameKey(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(NAME_NOISE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function sameName(a: string, b: string): boolean {
+  const [x, y] = [nameKey(a), nameKey(b)];
+  return !!x && !!y && (x.includes(y) || y.includes(x));
+}
+
+/** Deux lieux de même catégorie à moins de 25 m sont le même ; jusqu'à 80 m s'ils ont le même nom. */
+const SAME_PLACE_METERS = 25;
+const SAME_NAME_METERS = 80;
+
+/**
+ * Ajoute aux lieux OpenStreetMap ceux d'Overture qu'il n'a pas. Un lieu présent des deux côtés garde la fiche
+ * OpenStreetMap (horaires), complétée par Overture (adresse, téléphone, site) si elle en manque.
+ */
+function mergeOverture(osm: Omit<NearbyPlace, "openNow">[], overture: OverturePlace[], center: Place) {
+  const added: Omit<NearbyPlace, "openNow">[] = [];
+  // Les plus fiables d'abord : entre deux fiches Overture du même lieu (ancien nom…), la meilleure reste.
+  for (const o of [...overture].sort((a, b) => b.confidence - a.confidence)) {
+    const twin = [...osm, ...added].find((p) => {
+      const d = distanceMeters(p, o);
+      return d <= SAME_PLACE_METERS || (d <= SAME_NAME_METERS && sameName(p.name, o.name));
+    });
+    if (twin) {
+      if (twin.source === "overture") continue;
+      twin.address ??= o.address;
+      twin.phone ??= o.phone;
+      twin.website ??= o.website;
+      continue;
+    }
+    added.push({
+      id: `overture/${o.id}`,
+      name: o.name,
+      lat: o.lat,
+      lon: o.lon,
+      distanceMeters: distanceMeters(center, o),
+      address: o.address,
+      phone: o.phone,
+      website: o.website,
+      source: "overture",
+    });
+  }
+  return { places: [...osm, ...added], added: added.length };
 }
 
 // --- Recherche ---
@@ -231,6 +343,8 @@ export interface NearbySearch {
   found: number;
   radius: number;
   source: "overpass" | "photon";
+  /** Lieux ajoutés par Overture (absents d'OpenStreetMap), sans horaires */
+  overtureAdded: number;
   /** Lieux écartés par « ouvert maintenant » faute d'horaires connus */
   unknownHours: number;
   /** « Ouvert maintenant » demandé mais impossible à vérifier : la source de secours n'a pas les horaires */
@@ -238,19 +352,28 @@ export interface NearbySearch {
 }
 
 const CACHE_MS = 5 * 60_000;
-const cache = new Map<string, { at: number; places: Omit<NearbyPlace, "openNow">[]; source: NearbySearch["source"] }>();
+interface CacheEntry {
+  at: number;
+  places: Omit<NearbyPlace, "openNow">[];
+  source: NearbySearch["source"];
+  overtureAdded: number;
+}
+const cache = new Map<string, CacheEntry>();
 
 async function fetchPlaces(key: string, category: Category, center: Place, radius: number) {
   const cacheKey = `${key}|${center.lat.toFixed(4)}|${center.lon.toFixed(4)}|${radius}`;
   const hit = cache.get(cacheKey);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit;
-  let entry: { at: number; places: Omit<NearbyPlace, "openNow">[]; source: NearbySearch["source"] };
+  let osm: Omit<NearbyPlace, "openNow">[];
+  let source: NearbySearch["source"];
   try {
-    entry = { at: Date.now(), places: await overpass(category, center, radius), source: "overpass" };
+    [osm, source] = [await overpass(category, center, radius), "overpass"];
   } catch (err) {
     console.warn(`[poi] ${(err as Error).message} → secours Photon`);
-    entry = { at: Date.now(), places: await photon(category, center, radius), source: "photon" };
+    [osm, source] = [await photon(category, center, radius), "photon"];
   }
+  const { places, added } = mergeOverture(osm, overtureNearby(key, center, radius), center);
+  const entry: CacheEntry = { at: Date.now(), places, source, overtureAdded: added };
   cache.set(cacheKey, entry);
   return entry;
 }
@@ -271,7 +394,7 @@ export async function searchNearby(options: {
 
   // Rien dans le rayon : on l'élargit (jusqu'à deux fois) avant d'abandonner.
   for (let attempt = 0; ; attempt++) {
-    const { places, source } = await fetchPlaces(options.category, category, options.center, radius);
+    const { places, source, overtureAdded } = await fetchPlaces(options.category, category, options.center, radius);
     const withState = places
       .map((p) => ({ ...p, openNow: isOpen(p.openingHours, p, now) }))
       .sort((a, b) => a.distanceMeters - b.distanceMeters);
@@ -285,6 +408,7 @@ export async function searchNearby(options: {
         found: places.length,
         radius,
         source,
+        overtureAdded,
         unknownHours: options.openNow && !hoursUnavailable ? withState.filter((p) => p.openNow === null).length : 0,
         hoursUnavailable,
       };
